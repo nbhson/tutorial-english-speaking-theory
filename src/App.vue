@@ -21,14 +21,18 @@
       <nav class="side-nav">
         <template v-for="g in navGroups" :key="g.name">
           <div class="nav-group" :class="'g'+g.gi" :title="g.name">{{ g.isGrammar ? '🧠' : '🚩' }} {{ g.name }}</div>
-          <a v-for="t in g.topics" :key="t.id" class="nav-link" href="#" :data-t="t.id" :class="{ done: isDone(t.id), active: (singleMode && currentId === t.id) || (!singleMode && activeTopicId === t.id) }" @click.prevent="goTo(t.id)">
-            <span class="n-num">{{ t.num }}</span><span class="n-txt">{{ t.en }}</span><span class="n-check">✓</span>
-          </a>
+          <div v-for="t in g.topics" :key="t.id" class="nav-item" :class="{ done: isDone(t.id) }">
+            <input type="checkbox" class="n-box" :checked="isDone(t.id)" :title="'Đánh dấu đã học — ' + t.en" :aria-label="'Đánh dấu đã học: ' + t.en" @change="toggleDone(t.id, $event.target.checked)" />
+            <a class="nav-link" href="#" :data-t="t.id" :class="{ done: isDone(t.id), active: (singleMode && currentId === t.id) || (!singleMode && activeTopicId === t.id) }" @click.prevent="goTo(t.id)">
+              <span class="n-num">{{ t.num }}</span><span class="n-txt">{{ t.en }}</span><span class="n-check">✓</span>
+            </a>
+          </div>
         </template>
       </nav>
       <div class="side-progress">
         <div class="sp-top"><span>🎯 Tiến độ thuộc bài</span><b>{{ doneSpeakingCount }}/{{ speakingCount }}</b></div>
         <div class="sp-bar"><div id="side-progress" :style="{ width: sideProgress + '%' }"></div></div>
+        <div class="sp-note">{{ saveNote }}</div>
       </div>
     </aside>
     <div id="backdrop" @click="closeSide"></div>
@@ -122,6 +126,7 @@ const singleMode = ref(true)
 const currentId = ref(null)
 const activeTopicId = ref(null)
 const doneMap = ref({})
+const fileSync = ref(false)
 const lastTopicId = ref(null)
 const theme = ref('light')
 const sideOpen = ref(false)
@@ -137,6 +142,51 @@ function loadDone() { try { return JSON.parse(localStorage.getItem(DONE_KEY)) ||
 function saveDone() { try { localStorage.setItem(DONE_KEY, JSON.stringify(doneMap.value)) } catch (e) {} }
 function loadLast() { try { return localStorage.getItem(LAST_KEY) } catch (e) { return null } }
 
+// Tiến độ lưu vào speaking/progress.json qua /api/progress (vite dev/preview).
+// Không có server (mở bản build tĩnh) → merge snapshot /speaking/progress.json với localStorage.
+async function loadProgress() {
+  try {
+    const res = await fetch('/api/progress', { cache: 'no-store' })
+    if (res.ok) {
+      const data = await res.json()
+      fileSync.value = true
+      const fileDone = (data && data.done) || {}
+      const local = loadDone()
+      if (!Object.keys(fileDone).length && Object.keys(local).length) {
+        // Lần đầu dùng file: migration tiến độ cũ từ trình duyệt sang speaking/progress.json
+        doneMap.value = local
+        persistProgress()
+      } else {
+        doneMap.value = fileDone
+        saveDone()
+      }
+      return
+    }
+  } catch (e) {}
+  const local = loadDone()
+  try {
+    const res = await fetch('/speaking/progress.json', { cache: 'no-store' })
+    if (res.ok) {
+      const data = await res.json()
+      doneMap.value = { ...((data && data.done) || data || {}), ...local }
+      saveDone()
+      return
+    }
+  } catch (e) {}
+  doneMap.value = local
+}
+
+function persistProgress() {
+  saveDone()
+  if (fileSync.value) {
+    fetch('/api/progress', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ done: doneMap.value })
+    }).catch(() => {})
+  }
+}
+
 const doneCount = computed(() => Object.keys(doneMap.value).filter(k => doneMap.value[k]).length)
 const speakingCount = computed(() => topics.value.filter(t => !t.isGrammar).length)
 const grammarCount = computed(() => topics.value.filter(t => t.isGrammar).length)
@@ -144,6 +194,14 @@ const doneSpeakingCount = computed(() => topics.value.filter(t => !t.isGrammar &
 const doneGrammarCount = computed(() => topics.value.filter(t => t.isGrammar && doneMap.value[t.id]).length)
 const sideProgress = computed(() => speakingCount.value ? Math.round(doneSpeakingCount.value / speakingCount.value * 100) : 0)
 const isDone = (id) => !!doneMap.value[id]
+
+const saveNote = computed(() => {
+  const n = doneCount.value
+  if (fileSync.value) return n === 0
+    ? '✓ Đánh dấu bài đã học — tự lưu vào speaking/progress.json'
+    : '💾 Đã lưu ' + n + ' bài vào speaking/progress.json'
+  return n === 0 ? '✓ Đánh dấu bài đã học (lưu trong trình duyệt)' : '💾 Đã lưu ' + n + ' bài (trình duyệt)'
+})
 
 const navGroups = computed(() => {
   const out = []
@@ -212,8 +270,8 @@ function applyTheme(t) {
 }
 
 function loadAll() {
-  doneMap.value = loadDone()
   lastTopicId.value = loadLast()
+  return loadProgress()
 }
 
 function setMode(single, target) {
@@ -373,7 +431,7 @@ function toggleDone(id, checked) {
   if (checked) next[id] = true
   else delete next[id]
   doneMap.value = next
-  saveDone()
+  persistProgress()
 }
 
 function printTopic(id) {
@@ -443,7 +501,7 @@ function route() {
 }
 
 onMounted(async () => {
-  loadAll()
+  await loadAll()
   let savedTheme = null
   try { savedTheme = localStorage.getItem(THEME_KEY) } catch (e) {}
   applyTheme(savedTheme || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'))

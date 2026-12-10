@@ -18,6 +18,7 @@ Mục này là "sơ đồ kho đồ" của bộ tài liệu — mỗi dòng cho 
 | `index.html`, `src/`, `vite.config.js`, `package.json` | Web app Vue/Vite đọc tài liệu (`npm install && npm run dev`) |
 | `scripts/` | Script Python build `data.json` và trang HTML từ các file .md |
 | `speaking/data.json` | Dữ liệu đã build cho web app |
+| `speaking/progress.json` | ✅ Tiến độ bài đã học — tick checkbox trên menu trái, tự lưu qua `vite dev`/`vite preview` |
 | `speaking/images/` | Mindmap BEOD-MAP + ảnh Grammar Focus gốc |
 
 > **Cách đọc bảng này:** đọc theo thứ tự các dòng từ trên xuống — đó cũng là thứ tự bạn sẽ dùng trong quá trình học: mục lục → topics/grammar → công cụ AI. Cột "Nội dung" nói lên từng thư mục chứa gì, còn dòng nào có link thì bấm vào được luôn.
